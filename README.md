@@ -98,7 +98,7 @@ Todos los nodos agregan su aporte, con el número de turno, a `contributions`.
 Requisitos: Docker, una clave de LLM (Anthropic u OpenAI) y una clave gratuita de Pinecone. Ollama también funciona sin clave.
 
 ```bash
-copy .env.example .env      # completa ANTHROPIC_API_KEY y PINECONE_API_KEY
+cp .env.example .env        # en Windows: copy .env.example .env; luego completa ANTHROPIC_API_KEY y PINECONE_API_KEY
 docker compose up --build
 ```
 
@@ -265,13 +265,13 @@ Cada traza de Phoenix lleva `job_id`, `conversacion_id` y la versión de los pro
 
 **Observabilidad.** Phoenix corre en Docker Compose y recibe spans OpenInference de cada nodo, cada llamada al LLM y cada herramienta, con sus tokens. No requiere cuenta externa. `TRACING_BACKEND=langsmith` envía las mismas trazas a LangSmith.
 
-**Resiliencia.** Los errores transitorios de los LLM se reintentan con backoff exponencial y jitter; los SDK usan `max_retries=0` para que haya una sola política. Si Pinecone no responde, la búsqueda sigue solo con BM25. Si el redactor falla, se responde con un resumen armado desde los datos. Cualquier excepción no prevista deja el trabajo en `FAILED` con su causa.
+**Resiliencia.** Los errores transitorios de los LLM se reintentan con backoff exponencial y jitter; los SDK usan `max_retries=0` para que haya una sola política. Si Pinecone no responde, la búsqueda sigue solo con BM25. Si el redactor falla, se responde con un resumen armado desde los datos. Cualquier excepción no prevista deja el trabajo en `FAILED` con su causa. Si Redis se cae, el worker registra el error y vuelve a intentar en lugar de detenerse.
 
 **Seguridad.** El catálogo se abre en modo de solo lectura y las consultas están parametrizadas. Los prompts tratan las reseñas y los documentos como datos, nunca como instrucciones; la base incluye una reseña con una instrucción incrustada para probarlo. Las claves son `SecretStr` y no aparecen en los logs.
 
 ### Limitaciones conocidas
 
-- La cola usa `BRPOP`, que entrega cada trabajo una sola vez: si el proceso muere a mitad de un trabajo, este queda en `RUNNING`. Su checkpoint sigue en Redis, pero no se reencola solo.
+- La cola usa `BRPOP`, que entrega cada trabajo una sola vez: si el proceso muere a mitad de un trabajo, este queda en `RUNNING`. Su checkpoint sigue en Redis, pero no se reencola solo, y su conversación queda bloqueada hasta que vence el candado (`JOB_TTL_S`).
 - El sentimiento se calcula con un léxico y no entiende ironía ni contexto.
 - No hay re-ranking con cross-encoder después de la fusión híbrida.
 - Los datos del catálogo y de la base documental son ficticios.
@@ -282,9 +282,9 @@ Cada traza de Phoenix lleva `job_id`, `conversacion_id` y la versión de los pro
 
 | Qué | Estado |
 |---|---|
-| El código compila, la API se importa con sus 6 rutas y el grafo compila | Verificado |
+| El código compila, la API se importa con sus 6 rutas y el grafo compila; `pyflakes` sin observaciones | Verificado |
 | APIs de `pinecone` 7.3 (asíncrono), `langgraph` 1.3, `langgraph-checkpoint-redis` 0.6, `arize-phoenix-otel` 0.17 y `pydantic-settings` 2.16 | Revisadas contra el código instalado |
-| `pytest` con Redis en memoria, `MemorySaver`, BM25 sobre la base documental real y un modelo guionizado | **Escritas, no ejecutadas** |
+| 16 pruebas con `pytest`: API, worker, delegación del supervisor, RAG con citas, conversación de dos turnos, `FAILED`, aprobación humana, configuración y fragmentación | **Pasan.** Usan Redis en memoria (`fakeredis`), `MemorySaver`, BM25 sobre la base documental real y un modelo guionizado; no prueban Pinecone, el modelo de embeddings ni un LLM real |
 | Las 5 pruebas de punta a punta y sus trazas en Phoenix | **Pendientes**: requieren claves y Docker |
 
 ```bash

@@ -6,6 +6,7 @@ from langchain_core.messages import HumanMessage
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, StateSnapshot
 from langsmith import traceable
+from redis.exceptions import RedisError
 
 from app.graph.hitl import resume_with
 from app.graph.state import current_turn, turn_contributions
@@ -18,6 +19,7 @@ from app.settings import get_settings
 log = logging.getLogger("sistema")
 
 QUEUE_POLL_TIMEOUT_S = 5
+REDIS_RETRY_DELAY_S = 5
 MAX_ERROR_CHARS = 500
 
 GraphInput = dict[str, Any] | Command
@@ -66,9 +68,13 @@ class Worker:
 
     async def consume(self) -> None:
         while True:
-            item = await self.jobs.next_item(QUEUE_POLL_TIMEOUT_S)
-            if item is not None:
-                await self.process(item)
+            try:
+                item = await self.jobs.next_item(QUEUE_POLL_TIMEOUT_S)
+                if item is not None:
+                    await self.process(item)
+            except RedisError:
+                log.exception("Redis no respondió: el worker reintenta en %d s", REDIS_RETRY_DELAY_S)
+                await asyncio.sleep(REDIS_RETRY_DELAY_S)
 
     async def process(self, item: QueueItem) -> JobRecord | None:
         record = await self.jobs.get(item.job_id)
